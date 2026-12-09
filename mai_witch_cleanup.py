@@ -1,73 +1,65 @@
 import bpy
 import bmesh
 
-print("=== WITCH MODEL CLEANUP STARTED ===")
+print("=== WITCH CLEANUP v2 (Loose Parts) ===")
 
 # Settings
-MIN_VERTICES = 3000          # Delete any component smaller than this
-JOIN_MAIN_PARTS = True       # Join the remaining big pieces into one object
-REMOVE_DOUBLES = True
-REMOVE_DEGENERATE = True
+MIN_VERTICES = 2500        # Keep pieces with at least this many vertices
+JOIN_AFTER = True          # Join the remaining big pieces back together
 
-# Make sure we are in Object mode
-bpy.ops.object.mode_set(mode='OBJECT')
+# Make sure we have an active mesh
+obj = bpy.context.active_object
+if not obj or obj.type != 'MESH':
+    # Try to find the first mesh
+    for o in bpy.context.scene.objects:
+        if o.type == 'MESH':
+            bpy.context.view_layer.objects.active = o
+            obj = o
+            break
 
-# Get all mesh objects
-mesh_objects = [obj for obj in bpy.context.scene.objects if obj.type == 'MESH']
-
-print(f"Found {len(mesh_objects)} mesh objects")
-
-# Sort by vertex count (biggest first)
-mesh_objects.sort(key=lambda o: len(o.data.vertices), reverse=True)
-
-# Keep only the large components
-kept = []
-deleted = 0
-
-for obj in mesh_objects:
-    vert_count = len(obj.data.vertices)
-    if vert_count >= MIN_VERTICES:
-        kept.append(obj)
-        print(f"KEEPING: {obj.name} ({vert_count} verts)")
-    else:
-        bpy.data.objects.remove(obj, do_unlink=True)
-        deleted += 1
-
-print(f"\nDeleted {deleted} small pieces")
-print(f"Remaining objects: {len(kept)}")
-
-if not kept:
-    print("No objects left! Lower MIN_VERTICES and try again.")
+if not obj:
+    print("No mesh object found!")
 else:
-    # Select the remaining objects
-    bpy.ops.object.select_all(action='DESELECT')
-    for obj in kept:
-        obj.select_set(True)
-    
-    bpy.context.view_layer.objects.active = kept[0]
+    print(f"Working on: {obj.name}")
+    print(f"Original vertices: {len(obj.data.vertices)}")
 
-    if JOIN_MAIN_PARTS and len(kept) > 1:
-        print("Joining main parts...")
-        bpy.ops.object.join()
-        print("Joined into one object:", bpy.context.active_object.name)
-
-    # Basic cleanup
-    obj = bpy.context.active_object
+    # Go to edit mode and separate by loose parts
     bpy.ops.object.mode_set(mode='EDIT')
     bpy.ops.mesh.select_all(action='SELECT')
-
-    if REMOVE_DOUBLES:
-        bpy.ops.mesh.remove_doubles(threshold=0.0001)
-        print("Removed doubles")
-
-    if REMOVE_DEGENERATE:
-        bpy.ops.mesh.dissolve_degenerate(threshold=0.0001)
-        print("Removed degenerate geometry")
-
-    bpy.ops.mesh.normals_make_consistent(inside=False)
+    bpy.ops.mesh.separate(type='LOOSE')
     bpy.ops.object.mode_set(mode='OBJECT')
 
-    print("\n=== CLEANUP FINISHED ===")
-    print(f"Final object: {obj.name}")
-    print(f"Final vertices: {len(obj.data.vertices)}")
-    print(f"Final faces: {len(obj.data.polygons)}")
+    # Now we have many objects
+    mesh_objects = [o for o in bpy.context.scene.objects if o.type == 'MESH']
+    print(f"Separated into {len(mesh_objects)} pieces")
+
+    # Keep only large ones
+    kept = []
+    for o in mesh_objects:
+        vcount = len(o.data.vertices)
+        if vcount >= MIN_VERTICES:
+            kept.append(o)
+            print(f"KEEP: {o.name} - {vcount} verts")
+        else:
+            bpy.data.objects.remove(o, do_unlink=True)
+
+    print(f"\nKept {len(kept)} large pieces")
+
+    if kept:
+        # Select and join them
+        bpy.ops.object.select_all(action='DESELECT')
+        for o in kept:
+            o.select_set(True)
+        bpy.context.view_layer.objects.active = kept[0]
+
+        if JOIN_AFTER and len(kept) > 1:
+            bpy.ops.object.join()
+            print("Joined remaining parts")
+
+        final = bpy.context.active_object
+        print(f"\n=== FINAL RESULT ===")
+        print(f"Object: {final.name}")
+        print(f"Vertices: {len(final.data.vertices)}")
+        print(f"Faces: {len(final.data.polygons)}")
+    else:
+        print("Nothing left! Try lowering MIN_VERTICES")
